@@ -34,8 +34,21 @@ from flask import (
 # Paths & headless stubs (desktop GUI not needed on Render)
 # ---------------------------------------------------------------------------
 APP_DIR = Path(__file__).resolve().parent
-if str(APP_DIR) not in sys.path:
-    sys.path.insert(0, str(APP_DIR))
+# Also consider process cwd and common Render layout
+_PATH_CANDIDATES = [
+    APP_DIR,
+    Path.cwd(),
+    Path(os.environ.get("RENDER_SRC_ROOT", "") or ""),
+    APP_DIR.parent,
+]
+for _p in _PATH_CANDIDATES:
+    try:
+        if _p and _p.is_dir():
+            s = str(_p.resolve())
+            if s not in sys.path:
+                sys.path.insert(0, s)
+    except Exception:
+        pass
 
 _env = APP_DIR / ".env"
 if _env.is_file():
@@ -98,12 +111,74 @@ def _install_gui_stubs():
 
 _install_gui_stubs()
 
-try:
-    import manuscript_humanizer as mh
-except Exception as e:
-    mh = None
-    MH_IMPORT_ERROR = str(e)
-else:
+
+def _load_manuscript_humanizer():
+    """
+    Import manuscript_humanizer robustly on Render.
+    1) Normal import from sys.path
+    2) Load by absolute file path next to app.py (or cwd)
+    """
+    import importlib
+    import importlib.util
+
+    errors = []
+
+    # 1) Standard import
+    try:
+        return importlib.import_module("manuscript_humanizer"), None
+    except Exception as e:
+        errors.append(f"import_module: {e}")
+
+    # 2) Explicit file locations
+    file_candidates = [
+        APP_DIR / "manuscript_humanizer.py",
+        Path.cwd() / "manuscript_humanizer.py",
+        APP_DIR.parent / "manuscript_humanizer.py",
+    ]
+    # Search one level down (monorepo / subfolder deploys)
+    try:
+        for p in APP_DIR.rglob("manuscript_humanizer.py"):
+            file_candidates.append(p)
+            if len(file_candidates) > 12:
+                break
+    except Exception:
+        pass
+
+    seen = set()
+    for fpath in file_candidates:
+        try:
+            fpath = fpath.resolve()
+        except Exception:
+            continue
+        if not fpath.is_file() or str(fpath) in seen:
+            continue
+        seen.add(str(fpath))
+        parent = str(fpath.parent)
+        if parent not in sys.path:
+            sys.path.insert(0, parent)
+        try:
+            spec = importlib.util.spec_from_file_location("manuscript_humanizer", str(fpath))
+            if spec is None or spec.loader is None:
+                errors.append(f"no spec for {fpath}")
+                continue
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules["manuscript_humanizer"] = mod
+            spec.loader.exec_module(mod)
+            return mod, None
+        except Exception as e:
+            errors.append(f"{fpath}: {e}")
+
+    searched = [str(APP_DIR), str(Path.cwd()), *[str(x) for x in seen]]
+    msg = (
+        "No module named 'manuscript_humanizer'. "
+        "Ensure manuscript_humanizer.py is in the same folder as app.py in the Git repo. "
+        f"APP_DIR={APP_DIR}; cwd={Path.cwd()}; tried={searched[:8]}; errors={errors[:4]}"
+    )
+    return None, msg
+
+
+mh, MH_IMPORT_ERROR = _load_manuscript_humanizer()
+if mh is not None:
     MH_IMPORT_ERROR = None
 
 try:

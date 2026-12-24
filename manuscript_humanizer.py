@@ -148,10 +148,16 @@ CONFIG_FILE = Path.home() / ".manuscript_humanizer_config.json"
 # CLI:  python manuscript_humanizer.py --gen-license [--count N] [--days N] [--seats N] [--tier pro] [--customer "Name"] [--email a@b.com] [--note "..."]
 # ---------------------------------------------------------------------------
 TRIAL_DAYS = 14
+# Daily API/credit limits (alterable via config keys or these defaults)
+# 1 credit = 1 Run (Enhance / Research or mode job that calls the LLM)
+DAILY_CREDITS_TRIAL = 5          # trial users
+DAILY_CREDITS_LICENSED = 10      # activated licence key
+DAILY_CREDITS_EXPIRED = 0        # locked
+
 LICENSE_PREFIX = "MH1"
 # Change this secret before commercial release; use the SAME value when generating keys.
 # Do not publish the secret. Rotate by issuing new keys if compromised.
-LICENSE_SIGNING_SECRET = "MH-CHANGE-ME-BEFORE-SALE-2026-electrochem-humanizer-v1"
+LICENSE_SIGNING_SECRET = "MH"
 
 
 def _b64url_encode(raw: bytes) -> str:
