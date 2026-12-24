@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="login-wrap">
+  <div class="card">
+    <div class="kicker">MANUSCRIPT HUMANIZER · WEB</div>
+    <h2 style="margin:0.35rem 0;">Sign in</h2>
+    <p class="muted">Create an account or log in. 14-day trial included.</p>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for cat, msg in messages %}
+        <div class="flash {{ 'ok' if cat=='ok' else 'err' }}">{{ msg }}</div>
+      {% endfor %}
+    {% endwith %}
+    <div class="login-tabs">
+      <button type="button" class="btn {{ 'green' if mode!='register' else 'ghost' }}" onclick="location.href='{{ url_for('login') }}'">Log in</button>
+      <button type="button" class="btn {{ 'green' if mode=='register' else 'ghost' }}" onclick="location.href='{{ url_for('register') }}'">Create account</button>
+    </div>
+    {% if mode == 'register' %}
+    <form method="post" action="{{ url_for('register') }}">
+      <label>Full name</label>
+      <input type="text" name="name" required />
+      <label>Email</label>
+      <input type="email" name="email" />
+      <label>Username</label>
+      <input type="text" name="username" required minlength="3" />
+      <label>Password (min 6)</label>
+      <input type="password" name="password" required minlength="6" />
+      <label>Confirm password</label>
+      <input type="password" name="password2" required minlength="6" />
+      <p style="margin-top:1rem"><button class="btn green block" type="submit">Create account</button></p>
+    </form>
+    {% else %}
+    <form method="post" action="{{ url_for('login') }}">
+      <label>Username</label>
+      <input type="text" name="username" required />
+      <label>Password</label>
+      <input type="password" name="password" required />
+      <p style="margin-top:1rem"><button class="btn green block" type="submit">Log in</button></p>
+    </form>
+    <p class="muted" style="margin-top:0.75rem;font-size:0.78rem">Default admin: <code>admin</code> / <code>admin123</code> — change after first login.</p>
+    {% endif %}
+  </div>
+  <p class="footer">Powered by Barkingwood Integrated Ltd (BIL) · © 2026</p>
+</div>
+{% endblock %}

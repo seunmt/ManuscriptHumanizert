@@ -1,0 +1,500 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">📘 Manuscript Humanizer <span>v{{ version }}</span></div>
+    <p class="muted" style="margin:0.35rem 0">Signed in: <strong>{{ user.name or user.username }}</strong></p>
+    {% if ent.status == 'admin' %}
+      <div class="flash ok">{{ ent.message }}</div>
+    {% elif ent.can_run %}
+      <div class="flash info">{{ ent.message }}</div>
+    {% else %}
+      <div class="flash err">{{ ent.message }}</div>
+    {% endif %}
+    {% if usage %}
+      <div class="flash {{ 'ok' if usage.can_run else 'err' }}" style="font-size:0.78rem">
+        {{ usage.message }}<br/>
+        Trial {{ credit_limits.trial }}/day · Paid {{ credit_limits.licensed }}/day · 1 Run = 1 credit
+      </div>
+    {% endif %}
+    <form method="post" action="{{ url_for('logout') }}"><button class="btn ghost block" type="submit">Log out</button></form>
+
+    <div class="panel-title">AI PROVIDER</div>
+    <form method="post" action="{{ url_for('save_settings') }}" id="settings-form">
+      <label>Provider</label>
+      <select name="provider">
+        {% for p in providers %}
+        <option value="{{ p }}" {% if p==settings.provider %}selected{% endif %}>{{ p }}</option>
+        {% endfor %}
+      </select>
+      <label>API key (optional)</label>
+      <input type="password" name="api_key" value="{{ settings.api_key }}" />
+      <label>Base URL</label>
+      <input type="text" name="base_url" value="{{ settings.base_url }}" />
+      <label>Model</label>
+      <input type="text" name="model" value="{{ settings.model }}" />
+
+      <div class="panel-title">SECOND MODEL</div>
+      <label>Dual mode</label>
+      <select name="dual_mode">
+        {% for d in ['Primary only','Draft + review','Show both'] %}
+        <option {% if d==settings.dual_mode %}selected{% endif %}>{{ d }}</option>
+        {% endfor %}
+      </select>
+      <label>Second API key</label>
+      <input type="password" name="sec_key" value="{{ settings.sec_key }}" />
+      <label>Second base URL</label>
+      <input type="text" name="sec_base" value="{{ settings.sec_base }}" />
+      <label>Second model</label>
+      <input type="text" name="sec_model" value="{{ settings.sec_model }}" />
+
+      <div class="panel-title">REWRITE</div>
+      <label>Intensity</label>
+      <select name="intensity">
+        {% for i in ['Light','Moderate','Deep'] %}
+        <option {% if i==settings.intensity %}selected{% endif %}>{{ i }}</option>
+        {% endfor %}
+      </select>
+      <label>Multi-pass</label>
+      <select name="multipass">
+        <option value="1" {% if settings.multipass %}selected{% endif %}>Yes</option>
+        <option value="0" {% if not settings.multipass %}selected{% endif %}>No</option>
+      </select>
+      <label>Passes</label>
+      <select name="n_passes">
+        {% for n in range(2,9) %}
+        <option value="{{ n }}" {% if n==settings.n_passes %}selected{% endif %}>{{ n }}</option>
+        {% endfor %}
+      </select>
+      <label>Style polish</label>
+      <select name="humanize_level">
+        {% for h in ['Light','Moderate','Aggressive'] %}
+        <option {% if h==settings.humanize_level %}selected{% endif %}>{{ h }}</option>
+        {% endfor %}
+      </select>
+
+      <div class="panel-title">ADVANCED</div>
+      <label>Citation style</label>
+      <select name="citation">
+        {% for c in citation_styles %}
+        <option {% if c==settings.citation %}selected{% endif %}>{{ c }}</option>
+        {% endfor %}
+      </select>
+      <label>Journal template</label>
+      <select name="journal">
+        {% for j in journals %}
+        <option {% if j==settings.journal %}selected{% endif %}>{{ j }}</option>
+        {% endfor %}
+      </select>
+      <label><input type="checkbox" name="grammar" value="1" {% if settings.grammar %}checked{% endif %}/> Strict grammar</label>
+      <label><input type="checkbox" name="web_research" value="1" {% if settings.web_research %}checked{% endif %}/> Web research</label>
+      <label><input type="checkbox" name="scholarly" value="1" {% if settings.scholarly %}checked{% endif %}/> Scholarly search</label>
+      <label>Search provider</label>
+      <select name="search_provider">
+        {% for s in search_providers %}
+        <option {% if s==settings.search_provider %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+
+      <div class="panel-title">WORKING MODE</div>
+      <select name="mode" size="13" style="height:auto">
+        {% for label, value in modes %}
+        <option value="{{ value }}" {% if value==settings.mode %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <p style="margin-top:0.75rem">
+        <button class="btn ghost block" type="submit">Save settings</button>
+      </p>
+    </form>
+    <hr class="sep"/>
+    <form method="post" action="{{ url_for('run_mode') }}">
+      {% if ent.can_run %}
+      <button class="btn green block" type="submit">▶ Run · Enhance / Research</button>
+      {% else %}
+      <button class="btn block" type="button" disabled>Locked — see Billing</button>
+      {% endif %}
+    </form>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div class="brand">Manuscript Humanizer & Rebuilder <span>Web · Render</span></div>
+      <div class="muted" style="margin-left:auto">{{ user.email or '' }}</div>
+    </div>
+
+    <!-- Visible top navigation — not covered -->
+    <nav class="nav" id="main-nav">
+      <a href="#home" data-tab="home" class="active">Home</a>
+      <a href="#original" data-tab="original">Original</a>
+      <a href="#revise" data-tab="revise">Revise (Outputs)</a>
+      <a href="#side" data-tab="side">Side-by-Side</a>
+      <a href="#references" data-tab="references">References</a>
+      <a href="#response" data-tab="response">Response Letter</a>
+      <a href="#refstyle" data-tab="refstyle">Ref Style</a>
+      <a href="#paraphrase" data-tab="paraphrase">Paraphrase</a>
+      <a href="#proposal" data-tab="proposal">Proposal</a>
+      <a href="#essay" data-tab="essay">Essay</a>
+      <a href="#reviewpaper" data-tab="reviewpaper">Review Paper</a>
+      <a href="#thesis" data-tab="thesis">ThesisWrite</a>
+      <a href="#find" data-tab="find">Find Papers</a>
+      <a href="#review" data-tab="review">Review</a>
+      <a href="#submit" data-tab="submit">Submit Check</a>
+      <a href="#scanner" data-tab="scanner">AI Scanner</a>
+      <a href="#billing" data-tab="billing">Billing</a>
+      <a href="#account" data-tab="account">Account</a>
+      <a href="#support" data-tab="support">Support</a>
+      <a href="#help" data-tab="help">Help</a>
+    </nav>
+
+    <div class="content">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for cat, msg in messages %}
+          <div class="flash {{ 'ok' if cat=='ok' else ('info' if cat=='info' else 'err') }}">{{ msg }}</div>
+        {% endfor %}
+      {% endwith %}
+
+      <!-- HOME -->
+      <section id="tab-home" class="tab-panel active">
+        <div class="card">
+          <div class="kicker">MANUSCRIPT HUMANIZER · WEB</div>
+          <h2 style="margin:0.25rem 0">📘 Academic writing, organised for serious work</h2>
+          <p class="muted">Full parity with the Windows desktop build — Flask on Render (no Streamlit).</p>
+        </div>
+        <div class="grid4">
+          <div class="stat"><div class="n">{{ stats.ms_chars }}</div><div class="l">Manuscript chars</div></div>
+          <div class="stat"><div class="n">{{ stats.n_refs }}</div><div class="l">Reference PDFs</div></div>
+          <div class="stat"><div class="n">{{ stats.n_img }}</div><div class="l">Figures loaded</div></div>
+          <div class="stat"><div class="n">{{ stats.out_chars }}</div><div class="l">Last output chars</div></div>
+        </div>
+        <div class="grid3" style="margin-top:0.75rem">
+          <div class="card"><h4>📄 Original manuscript</h4><p class="muted">Upload PDF/DOCX/TXT on the <b>Original</b> tab.</p></div>
+          <div class="card"><h4>📚 Reference PDF library</h4><p class="muted">Multi-PDF upload on the <b>References</b> tab for citations and deep revision.</p></div>
+          <div class="card"><h4>★ Review → Revise</h4><p class="muted">Critical Review, then Revise from Review at Deep intensity.</p></div>
+          <div class="card"><h4>🎓 ThesisWrite</h4><p class="muted">PhD-level thesis from notes + references.</p></div>
+          <div class="card"><h4>🔍 Find papers</h4><p class="muted">OpenAlex / Semantic Scholar with match %.</p></div>
+          <div class="card"><h4>🛡 Scanner / Plagiarism</h4><p class="muted">AI-likelihood and similarity tools.</p></div>
+        </div>
+        <div class="card">
+          <h4>All working modes</h4>
+          <div class="grid2">
+            {% for label, value in modes %}
+            <div>• <b>{{ label }}</b> <span class="muted">({{ value }})</span></div>
+            {% endfor %}
+          </div>
+        </div>
+      </section>
+
+      <!-- ORIGINAL -->
+      <section id="tab-original" class="tab-panel">
+        <div class="card">
+          <h3>Original manuscript</h3>
+          <form method="post" action="{{ url_for('upload_manuscript') }}" enctype="multipart/form-data">
+            <label>Optional notes for Enhance</label>
+            <textarea name="enhance_notes" rows="3">{{ workspace.enhance_notes }}</textarea>
+            <label>Upload PDF / TXT / DOCX</label>
+            <input type="file" name="file" accept=".pdf,.txt,.docx" />
+            <p style="margin-top:0.75rem"><button class="btn" type="submit">Upload manuscript</button></p>
+          </form>
+          <form method="post" action="{{ url_for('save_original_text') }}">
+            <label>Manuscript text (editable)</label>
+            <textarea name="original_text" rows="18">{{ workspace.original_text }}</textarea>
+            <p style="margin-top:0.5rem"><button class="btn ghost" type="submit">Save text</button></p>
+          </form>
+        </div>
+      </section>
+
+      <!-- REVISE -->
+      <section id="tab-revise" class="tab-panel">
+        <div class="card">
+          <h3>Revise (Outputs)</h3>
+          <p class="muted">Results of Run appear here.</p>
+          <pre class="out">{{ workspace.revised_text or '— no output yet —' }}</pre>
+          <form method="post" action="{{ url_for('export_txt') }}" style="display:inline">
+            <button class="btn ghost" type="submit">Download TXT</button>
+          </form>
+          <form method="post" action="{{ url_for('export_docx') }}" style="display:inline">
+            <button class="btn" type="submit">Download DOCX</button>
+          </form>
+        </div>
+        {% if workspace.log %}
+        <div class="card"><h4>Last run log</h4><pre class="out">{{ workspace.log }}</pre></div>
+        {% endif %}
+      </section>
+
+      <!-- SIDE -->
+      <section id="tab-side" class="tab-panel">
+        <div class="grid2">
+          <div class="card"><h4>Original</h4><pre class="out">{{ workspace.original_text }}</pre></div>
+          <div class="card"><h4>Revise (Outputs)</h4><pre class="out">{{ workspace.revised_text }}</pre></div>
+        </div>
+      </section>
+
+      <!-- REFERENCES -->
+      <section id="tab-references" class="tab-panel">
+        <div class="card">
+          <h3>📚 Reference PDF library</h3>
+          <p class="muted">Upload multiple published PDFs. Text/tables/captions strengthen Introduction, R&amp;D, citations. Reference images are analysed in prose only — never copied into the revised MS.</p>
+          <form method="post" action="{{ url_for('upload_references') }}" enctype="multipart/form-data">
+            <input type="file" name="files" accept=".pdf" multiple />
+            <p style="margin-top:0.75rem"><button class="btn" type="submit">Add to library</button></p>
+          </form>
+          <form method="post" action="{{ url_for('clear_references') }}" style="display:inline">
+            <button class="btn danger" type="submit">Clear library</button>
+          </form>
+          <p class="muted">{{ workspace.references|length }} paper(s) in library</p>
+          {% for p in workspace.references %}
+          <div class="card" style="background:var(--panel2)">
+            <b>{{ loop.index }}. {{ p.filename }}</b>
+            <span class="muted"> — {{ p.text|length }} chars · {{ p.images|length }} figs</span>
+            <form method="post" action="{{ url_for('remove_reference', index=loop.index0) }}" style="display:inline">
+              <button class="btn ghost" type="submit">Remove</button>
+            </form>
+            <pre class="out" style="max-height:160px">{{ p.text[:2500] }}</pre>
+          </div>
+          {% else %}
+          <p class="muted">No reference PDFs yet.</p>
+          {% endfor %}
+        </div>
+      </section>
+
+      <!-- RESPONSE -->
+      <section id="tab-response" class="tab-panel">
+        <div class="card">
+          <h3>Peer-review response letter</h3>
+          <form method="post" action="{{ url_for('save_notes') }}">
+            <input type="hidden" name="field" value="reviews_text" />
+            <label>Editor + reviewer comments</label>
+            <textarea name="value" rows="12">{{ workspace.reviews_text }}</textarea>
+            <p><button class="btn" type="submit">Save comments</button></p>
+          </form>
+          <p class="muted">Set mode = Peer-review Response in the sidebar, then Run.</p>
+        </div>
+      </section>
+
+      <!-- REF STYLE -->
+      <section id="tab-refstyle" class="tab-panel">
+        <div class="card">
+          <h3>Reference style / journal format</h3>
+          <p>Citation: <b>{{ settings.citation }}</b> · Journal: <b>{{ settings.journal }}</b></p>
+          <p class="muted">Change in sidebar Advanced options. Mode = Ref Style / Journal, then Run.</p>
+        </div>
+      </section>
+
+      <!-- PARAPHRASE -->
+      <section id="tab-paraphrase" class="tab-panel">
+        <div class="card">
+          <h3>Deep professional paraphrase</h3>
+          <form method="post" action="{{ url_for('save_notes') }}">
+            <input type="hidden" name="field" value="para_notes" />
+            <label>Focus notes</label>
+            <textarea name="value" rows="6">{{ workspace.para_notes }}</textarea>
+            <p><button class="btn" type="submit">Save</button></p>
+          </form>
+        </div>
+      </section>
+
+      <!-- PROPOSAL -->
+      <section id="tab-proposal" class="tab-panel">
+        <div class="card">
+          <h3>Research proposal (grant)</h3>
+          <form method="post" action="{{ url_for('save_notes') }}">
+            <input type="hidden" name="field" value="prop_notes" />
+            <label>Aims, agency, duration, budget</label>
+            <textarea name="value" rows="8">{{ workspace.prop_notes }}</textarea>
+            <p><button class="btn" type="submit">Save</button></p>
+          </form>
+        </div>
+      </section>
+
+      <!-- ESSAY -->
+      <section id="tab-essay" class="tab-panel">
+        <div class="card">
+          <h3>Academic essay writer</h3>
+          <form method="post" action="{{ url_for('save_notes') }}">
+            <input type="hidden" name="field" value="essay_notes" />
+            <label>Assignment brief</label>
+            <textarea name="value" rows="8">{{ workspace.essay_notes }}</textarea>
+            <p><button class="btn" type="submit">Save</button></p>
+          </form>
+        </div>
+      </section>
+
+      <!-- REVIEW PAPER -->
+      <section id="tab-reviewpaper" class="tab-panel">
+        <div class="card">
+          <h3>Review paper (from journals)</h3>
+          <form method="post" action="{{ url_for('save_notes') }}">
+            <input type="hidden" name="field" value="rp_notes" />
+            <label>Scope / title notes</label>
+            <textarea name="value" rows="6">{{ workspace.rp_notes }}</textarea>
+            <p><button class="btn" type="submit">Save</button></p>
+          </form>
+          <p class="muted">Upload journal PDFs under References first.</p>
+        </div>
+      </section>
+
+      <!-- THESIS -->
+      <section id="tab-thesis" class="tab-panel">
+        <div class="card">
+          <h3>ThesisWrite (PhD)</h3>
+          <form method="post" action="{{ url_for('save_notes') }}">
+            <input type="hidden" name="field" value="thesis_notes" />
+            <label>Thesis notes / instructions</label>
+            <textarea name="value" rows="10">{{ workspace.thesis_notes }}</textarea>
+            <p><button class="btn" type="submit">Save</button></p>
+          </form>
+          <p class="muted">Chapter 4 = combined Results and Discussion. Mode = ThesisWrite (PhD).</p>
+        </div>
+      </section>
+
+      <!-- FIND -->
+      <section id="tab-find" class="tab-panel">
+        <div class="card">
+          <h3>Find related papers</h3>
+          <form method="post" action="{{ url_for('save_notes') }}">
+            <input type="hidden" name="field" value="fp_notes" />
+            <label>Topic / keywords</label>
+            <textarea name="value" rows="6">{{ workspace.fp_notes }}</textarea>
+            <p><button class="btn" type="submit">Save</button></p>
+          </form>
+          <p class="muted">Mode = Find Related Papers, then Run.</p>
+        </div>
+      </section>
+
+      <!-- REVIEW -->
+      <section id="tab-review" class="tab-panel">
+        <div class="card">
+          <h3>Critical review report</h3>
+          <p class="muted">Mode = Critical Review, then Run. Output → Revise (Outputs). Next: Revise from Review.</p>
+        </div>
+      </section>
+
+      <!-- SUBMIT -->
+      <section id="tab-submit" class="tab-panel">
+        <div class="card">
+          <h3>Submission checklist</h3>
+          <p>Journal: <b>{{ settings.journal }}</b> · Citation: <b>{{ settings.citation }}</b></p>
+          <p class="muted">Mode = Submission Checklist, then Run.</p>
+        </div>
+      </section>
+
+      <!-- SCANNER -->
+      <section id="tab-scanner" class="tab-panel">
+        <div class="card">
+          <h3>AI Scanner</h3>
+          <form method="post" action="{{ url_for('ai_scan') }}">
+            <label>Source</label>
+            <select name="source">
+              <option>Revised</option>
+              <option>Original</option>
+              <option>Pasted</option>
+            </select>
+            <label>Paste (optional)</label>
+            <textarea name="pasted" rows="5"></textarea>
+            <p>
+              <button class="btn" name="kind" value="local" type="submit">Local scan</button>
+              <button class="btn" name="kind" value="llm" type="submit">AI-powered scan</button>
+              <button class="btn green" name="kind" value="commercial" type="submit">Commercial scan</button>
+            </p>
+          </form>
+          <pre class="out">{{ workspace.ai_scan_report or '—' }}</pre>
+        </div>
+      </section>
+
+      <!-- BILLING -->
+      <section id="tab-billing" class="tab-panel">
+        <div class="card">
+          <h3>Billing & subscription</h3>
+          <p><b>Status:</b> {{ ent.message }}</p>
+          {% if usage %}<p><b>Daily credits:</b> {{ usage.message }}</p>{% endif %}
+          <p class="muted">Daily limits (alterable on server): Trial = {{ credit_limits.trial }} credits/day, Paid = {{ credit_limits.licensed }} credits/day. Each Run uses 1 credit. Resets at UTC midnight.</p>
+          <h4>Plans</h4>
+          <ul>
+            <li><b>Free trial</b> — {{ trial_days }} days full access</li>
+            <li><b>Pro</b> — individual researchers (monthly/yearly)</li>
+            <li><b>Institutional</b> — departments & libraries</li>
+          </ul>
+          <h4>Pay online</h4>
+          <p class="muted">Paystack (Nigeria/Africa) or Stripe (international). Set payment links as Render env vars.</p>
+          <div class="grid2">
+            <div>
+              {% if links.paystack_pro %}<p><a class="btn green" href="{{ links.paystack_pro }}" target="_blank">Pay Pro (Paystack)</a></p>{% else %}<p class="muted">Set MH_PAYSTACK_PRO_LINK</p>{% endif %}
+              {% if links.paystack_inst %}<p><a class="btn" href="{{ links.paystack_inst }}" target="_blank">Pay Institutional (Paystack)</a></p>{% endif %}
+            </div>
+            <div>
+              {% if links.stripe_pro %}<p><a class="btn green" href="{{ links.stripe_pro }}" target="_blank">Pay Pro (Stripe)</a></p>{% else %}<p class="muted">Set MH_STRIPE_PRO_LINK</p>{% endif %}
+              {% if links.stripe_inst %}<p><a class="btn" href="{{ links.stripe_inst }}" target="_blank">Pay Institutional (Stripe)</a></p>{% endif %}
+            </div>
+          </div>
+          <form method="post" action="{{ url_for('submit_payment_ref') }}">
+            <label>Payment reference (after paying)</label>
+            <input type="text" name="pref" />
+            <label>Note</label>
+            <input type="text" name="note" />
+            <p><button class="btn" type="submit">Submit reference</button></p>
+          </form>
+          {% if user.role == 'admin' %}
+          <hr class="sep"/>
+          <h4>Admin — activate subscriber</h4>
+          <form method="post" action="{{ url_for('admin_activate') }}">
+            <label>Username</label>
+            <input type="text" name="target" />
+            <label>Plan</label>
+            <select name="plan"><option>pro</option><option>institutional</option></select>
+            <label>Days</label>
+            <input type="number" name="days" value="30" min="1" max="3660" />
+            <p><button class="btn green" type="submit">Activate</button></p>
+          </form>
+          {% endif %}
+        </div>
+      </section>
+
+      <!-- ACCOUNT -->
+      <section id="tab-account" class="tab-panel">
+        <div class="card">
+          <h3>Account</h3>
+          <p>Username: <b>{{ user.username }}</b></p>
+          <p>Name: <b>{{ user.name }}</b></p>
+          <p>Email: <b>{{ user.email or '—' }}</b></p>
+          <p>Role: <b>{{ user.role }}</b> · Plan: <b>{{ user.plan or '—' }}</b></p>
+          <form method="post" action="{{ url_for('change_password') }}">
+            <label>Current password</label>
+            <input type="password" name="old" />
+            <label>New password</label>
+            <input type="password" name="new" minlength="6" />
+            <label>Confirm</label>
+            <input type="password" name="new2" minlength="6" />
+            <p><button class="btn" type="submit">Update password</button></p>
+          </form>
+        </div>
+      </section>
+
+      <!-- SUPPORT -->
+      <section id="tab-support" class="tab-panel">
+        <div class="card">
+          <h3>Support</h3>
+          <p><b>Barkingwood Integrated Ltd (BIL)</b></p>
+          <p>Email: barkingwoodintegratedltd@gmail.com</p>
+          <p>Phone / WhatsApp: +2347086394285 · 07086394285 · 07080978517</p>
+          <p class="muted">Demos, institutional licences, and support.</p>
+        </div>
+      </section>
+
+      <!-- HELP -->
+      <section id="tab-help" class="tab-panel">
+        <div class="card">
+          <h3>Help / User guide</h3>
+          <ol>
+            <li>Upload manuscript on <b>Original</b> (PDF preferred for figures).</li>
+            <li>Add reference PDFs on <b>References</b>.</li>
+            <li>Choose working mode in the left sidebar and Save settings.</li>
+            <li>Click <b>Run</b>. Results appear under <b>Revise (Outputs)</b>.</li>
+            <li>Use Billing for trial/subscription; Account to change password.</li>
+          </ol>
+        </div>
+      </section>
+    </div>
+    <div class="footer">Manuscript Humanizer {{ version }} · Powered by Barkingwood Integrated Ltd (BIL) · © 2026</div>
+  </div>
+</div>
+{% endblock %}
