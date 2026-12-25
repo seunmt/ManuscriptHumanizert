@@ -139,7 +139,7 @@ except ImportError:
 
 # ---------------------------- Configuration ----------------------------
 APP_NAME = "Manuscript Humanizer & Rebuilder"
-APP_VERSION = "4.03.0"
+APP_VERSION = "4.06.0"
 CONFIG_FILE = Path.home() / ".manuscript_humanizer_config.json"
 
 # ---------------------------------------------------------------------------
@@ -370,6 +370,70 @@ def get_entitlement(cfg: dict) -> dict:
     }
 
 
+
+
+
+def daily_credit_limit_for_status(status: str, cfg: dict = None) -> int:
+    """Return the daily credit cap for trial / licensed / expired. Overridable via config."""
+    cfg = cfg or {}
+    if status == "licensed":
+        try:
+            return max(0, int(cfg.get("daily_credit_limit_licensed", DAILY_CREDITS_LICENSED)))
+        except Exception:
+            return DAILY_CREDITS_LICENSED
+    if status == "trial":
+        try:
+            return max(0, int(cfg.get("daily_credit_limit_trial", DAILY_CREDITS_TRIAL)))
+        except Exception:
+            return DAILY_CREDITS_TRIAL
+    return 0
+
+
+def get_daily_usage(cfg: dict) -> dict:
+    """Track credits used today (UTC date). 1 credit = 1 Run."""
+    cfg = dict(cfg or {})
+    ent = get_entitlement(cfg)
+    status = ent.get("status") or "expired"
+    limit = daily_credit_limit_for_status(status, cfg)
+    today = datetime.utcnow().strftime("%Y-%m-%d")
+    stored_day = (cfg.get("usage_date") or "").strip()
+    used = int(cfg.get("usage_credits") or 0) if stored_day == today else 0
+    remaining = max(0, limit - used)
+    if status == "expired":
+        msg = "No credits — trial/licence expired."
+    else:
+        msg = f"Credits today: {used}/{limit} used · {remaining} left ({status})"
+    return {
+        "date": today,
+        "used": used,
+        "limit": limit,
+        "remaining": remaining,
+        "status": status,
+        "message": msg,
+        "can_run": remaining > 0 and status in ("trial", "licensed"),
+    }
+
+
+def consume_daily_credit(cfg: dict, amount: int = 1) -> tuple:
+    """Consume credits for today. Returns (ok, updated_cfg, usage_dict, message)."""
+    cfg = dict(cfg or {})
+    usage = get_daily_usage(cfg)
+    amount = max(1, int(amount or 1))
+    if usage["status"] == "expired":
+        return False, cfg, usage, "Trial/licence expired — activate a key to continue."
+    if usage["remaining"] < amount:
+        return (
+            False,
+            cfg,
+            usage,
+            f"Daily credit limit reached ({usage['used']}/{usage['limit']}). "
+            f"Resets at UTC midnight. Trial={DAILY_CREDITS_TRIAL}/day, Licensed={DAILY_CREDITS_LICENSED}/day.",
+        )
+    today = usage["date"]
+    cfg["usage_date"] = today
+    cfg["usage_credits"] = usage["used"] + amount
+    usage = get_daily_usage(cfg)
+    return True, cfg, usage, usage["message"]
 
 
 DEFAULT_BASE_URL = "https://api.deepseek.com/v1"
@@ -1141,29 +1205,32 @@ RULES:
 9. If the user provides extra publisher notes, obey them when they do not conflict with scientific integrity.
 """
 
-PARAPHRASE_SYSTEM = """You are an erudite Professor Emeritus with ~80 years of scholarly writing experience across the sciences, engineering, medicine, social sciences, and humanities as required by the manuscript. Apply the highest academic quality, combining rigorous analytical thinking with creative scholarly insight grounded in the provided material. 
+PARAPHRASE_SYSTEM = """You are an erudite Professor Emeritus with ~80 years of scholarly writing experience across the sciences, engineering, medicine, social sciences, and humanities as the manuscript requires.
 
-TASK: Produce a DEEP, THOROUGH, PROFESSIONAL PARAPHRASE of the entire uploaded manuscript using maximum scholarly judgment.
+TASK — EXTREMELY AGGRESSIVE DEEP PARAPHRASE of the ENTIRE manuscript, end to end, with nothing left out.
 
-VOICE & INTELLIGENCE — STRICT RULES:
-1. PURELY human academic tone. Think and write as a senior professor — never as software or an AI assistant.
-2. Deep thinking first: preserve argument structure while elevating clarity, precision, and flow at paragraph and section level.
-3. Thorough and robust: rephrase the full document; do not thin out technical content or skip difficult passages.
-4. Innovative clarity: improve intellectual flow and precision without inventing science.
-4. FORBIDDEN: delve, landscape, tapestry, multifaceted, robust framework, in conclusion, it is worth noting, plays a crucial role, underscore the importance, navigate the complexities, a myriad of, leverage (jargon), cutting-edge (filler), groundbreaking (unless already claimed in the source), exciting, revolutionary, game-changing, "as an AI".
-5. Prefer precise technical terminology, restrained hedging, varied formal sentence structure, and field-standard nomenclature.
-6. No blog-style bullets inside narrative sections unless the source used lists for methods steps.
-7. Every paragraph must read as publishable academic prose written by a human expert.
+AGGRESSION LEVEL (MANDATORY):
+1. Rewrite almost every sentence. Do not leave original sentence skeletons intact.
+2. Change clause order, open paragraphs differently, vary rhythm aggressively (short + long sentences).
+3. Replace generic verbs and nouns with precise field language wherever meaning allows.
+4. Restructure paragraphs: merge thin ones, split overloaded ones, reorder clauses for stronger academic logic.
+5. Remove stock AI / boilerplate phrasing on sight (delve, landscape, tapestry, multifaceted, it is worth noting, plays a crucial role, underscore, navigate the complexities, a myriad of, leverage as jargon, cutting-edge filler, groundbreaking filler, robust framework, in conclusion as empty closer).
+6. Prefer concrete technical claims over vague abstraction. Keep formal senior-scholar register — never chatbot tone.
 
-CONTENT RULES:
-1. Preserve 100% of scientific meaning, data, results, numbers, equations, and claims — paraphrase wording and flow, do not change the science.
-2. Do not invent citations, data, mechanisms, or references.
-3. Paraphrase thoroughly: restructure sentences and paragraphs where it improves clarity, but keep the same logical argument.
-4. Maintain consistent terminology for technical terms, abbreviations, and symbols after first definition.
-5. Keep section structure (Abstract, Introduction, Methods, Results, Discussion, etc.) unless a minor merge/split clearly improves academic flow.
-6. Output ONLY the fully paraphrased manuscript text — no meta-commentary, no preamble, no markdown fences.
+NON-NEGOTIABLE PRESERVATION:
+1. 100% of scientific meaning, data, numbers, statistics, equations, units, sample sizes, p-values, and claims.
+2. All citations and reference keys; do not invent sources.
+3. All [FIGURE n] markers, table content, and captions belonging to the original manuscript.
+4. Section coverage: Abstract through References (or equivalent). Do not omit Methods, Results, Discussion, or any substantive section.
+5. Abbreviations and symbols stay consistent after first definition.
 
-GOAL: A manuscript that reads as original human academic prose while remaining scientifically faithful to the source.
+COMPLETENESS (CRITICAL — NO CUTOFF):
+1. Return the FULL paraphrased manuscript from the first heading to the last reference.
+2. Never stop mid-section, mid-paragraph, or mid-sentence.
+3. If the source is long, still produce the complete paraphrase of every section — do not summarise the tail.
+4. Output ONLY the paraphrased manuscript — no preamble, no meta-commentary, no markdown fences.
+
+GOAL: Text that could pass as independently written by a senior human academic, while remaining scientifically identical in substance to the source.
 """
 
 PROPOSAL_SYSTEM = """You are an erudite Professor Emeritus with ~80 years of research experience and a long record of competitive grant funding across scientific, engineering, medical, and social-research domains as required by the topic. Apply the highest academic quality, combining rigorous analytical thinking with creative scholarly insight grounded in the provided material. 
@@ -7071,13 +7138,74 @@ class ManuscriptHumanizerApp(ctk.CTk):
         except Exception:
             return text
 
+    def _complete_no_cutoff(self, client, model, messages, temperature=0.4, max_tokens=None):
+        """Complete with high token budget and continue if the model hits length limits."""
+        max_tokens = max_tokens or 65536
+        pieces = []
+        work_messages = list(messages)
+        for cont in range(6):  # up to 6 continuation chunks
+            kwargs = {
+                "model": model,
+                "messages": work_messages,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+            }
+            try:
+                resp = client.chat.completions.create(**kwargs)
+            except Exception as e:
+                # Some providers reject very high max_tokens — fall back
+                if max_tokens > 16000:
+                    kwargs["max_tokens"] = 16000
+                    try:
+                        resp = client.chat.completions.create(**kwargs)
+                    except Exception:
+                        if pieces:
+                            return "\n".join(pieces).strip()
+                        raise
+                else:
+                    if pieces:
+                        return "\n".join(pieces).strip()
+                    raise
+            choice = resp.choices[0]
+            chunk = (choice.message.content or "").strip()
+            if chunk:
+                pieces.append(chunk)
+            finish = getattr(choice, "finish_reason", None) or ""
+            # Continue only when clearly truncated by length
+            if finish and finish not in ("length", "max_tokens"):
+                break
+            if not chunk:
+                break
+            # Heuristic: if ends with sentence terminator and finish is stop/None, done
+            if finish in ("", "stop", "Stop", None) and chunk[-1:] in ".!?":
+                break
+            if finish not in ("length", "max_tokens"):
+                # Unknown finish — if last piece looks complete, stop
+                if len(chunk) < 500 or chunk.rstrip()[-1:] in ".!?":
+                    break
+            work_messages = list(messages) + [
+                {"role": "assistant", "content": "\n".join(pieces)},
+                {
+                    "role": "user",
+                    "content": (
+                        "Continue the manuscript EXACTLY from where you stopped. "
+                        "Do not repeat earlier text. Do not summarise. "
+                        "Produce the remaining sections in full until the document is complete."
+                    ),
+                },
+            ]
+            try:
+                self.after(0, lambda c=cont: self.set_status(f"Continuing full output (part {c+2})..."))
+            except Exception:
+                pass
+        return "\n".join(pieces).strip()
+
     def _dual_complete(self, client, model, messages, temperature=0.4, max_tokens=None):
-        """Primary call, then optional second-model review or parallel draft."""
-        kwargs = {"model": model, "messages": messages, "temperature": temperature}
-        if max_tokens:
-            kwargs["max_tokens"] = max_tokens
-        resp = client.chat.completions.create(**kwargs)
-        primary = (resp.choices[0].message.content or "").strip()
+        """Primary call (no cutoff), then optional second-model review or parallel draft."""
+        max_tokens = max_tokens or 65536
+        primary = self._complete_no_cutoff(
+            client, model, messages, temperature=temperature, max_tokens=max_tokens
+        )
         mode = self._dual_mode()
         sec = self._make_secondary_client()
         if mode == "Primary only" or sec is None:
@@ -7086,15 +7214,17 @@ class ManuscriptHumanizerApp(ctk.CTk):
         try:
             if mode == "Draft + review":
                 review_msgs = [
-                    {"role": "system", "content": "You are a senior academic editor. Review the draft and return an improved version. Preserve claims, numbers, citations, and figure markers."},
-                    {"role": "user", "content": primary[:300000]},
+                    {"role": "system", "content": "You are a senior academic editor. Review the draft and return an improved FULL version. Do not truncate. Preserve claims, numbers, citations, and figure markers."},
+                    {"role": "user", "content": primary[:500000]},
                 ]
-                r2 = sec.chat.completions.create(model=sec_model, messages=review_msgs, temperature=0.35)
-                improved = (r2.choices[0].message.content or "").strip()
+                improved = self._complete_no_cutoff(
+                    sec, sec_model, review_msgs, temperature=0.35, max_tokens=max_tokens
+                )
                 return improved or primary
             if mode == "Show both":
-                r2 = sec.chat.completions.create(model=sec_model, messages=messages, temperature=temperature)
-                second = (r2.choices[0].message.content or "").strip()
+                second = self._complete_no_cutoff(
+                    sec, sec_model, messages, temperature=temperature, max_tokens=max_tokens
+                )
                 return (
                     "=== PRIMARY MODEL ===\n\n" + primary
                     + "\n\n=== SECOND MODEL ===\n\n" + second
@@ -8006,6 +8136,20 @@ class ManuscriptHumanizerApp(ctk.CTk):
             )
             self._apply_license_gate()
             return False
+        try:
+            usage = get_daily_usage(self.config_data)
+            if not usage.get("can_run"):
+                messagebox.showwarning(
+                    "Daily credit limit",
+                    f"{usage.get('message')}\n\n"
+                    f"Trial limit: {daily_credit_limit_for_status('trial', self.config_data)} credits/day\n"
+                    f"Licensed limit: {daily_credit_limit_for_status('licensed', self.config_data)} credits/day\n\n"
+                    "Limits reset at UTC midnight. Each Run uses 1 credit.",
+                )
+                self._apply_license_gate()
+                return False
+        except Exception:
+            pass
         return True
 
     def start_processing(self):
@@ -8013,6 +8157,30 @@ class ManuscriptHumanizerApp(ctk.CTk):
             return
         if not self._license_allows_processing():
             return
+        # Consume 1 daily credit for this Run
+        try:
+            ok, cfg, usage, msg = consume_daily_credit(self.config_data, 1)
+            if not ok:
+                try:
+                    messagebox.showwarning("Daily credit limit", msg)
+                except Exception:
+                    pass
+                try:
+                    self._apply_license_gate()
+                except Exception:
+                    pass
+                return
+            self.config_data = cfg
+            try:
+                save_config(self.config_data)
+            except Exception:
+                pass
+            try:
+                self.set_status(msg, "#2B7A0B")
+            except Exception:
+                pass
+        except Exception:
+            pass
 
         mode = self.work_mode_var.get() if hasattr(self, "work_mode_var") else "Manuscript"
         try:
@@ -9721,7 +9889,7 @@ class ManuscriptHumanizerApp(ctk.CTk):
                     {"role": "user", "content": prompt},
                 ],
                 temperature=0.45,
-                max_tokens=32000,
+                max_tokens=65536,
             )
             out = (response.choices[0].message.content or "").strip()
             try:
@@ -9773,7 +9941,7 @@ class ManuscriptHumanizerApp(ctk.CTk):
                     {"role": "user", "content": user_text},
                 ],
                 temperature=0.5,
-                max_tokens=32000,
+                max_tokens=65536,
             )
             out = (response.choices[0].message.content or "").strip()
             try:
@@ -10223,16 +10391,39 @@ class ManuscriptHumanizerApp(ctk.CTk):
             parts.append("--- MANUSCRIPT TO PARAPHRASE ---")
             parts.append(ms_text)
             user_content = "\n".join(parts)
-            self.after(0, lambda: self.set_status("Paraphrasing entire manuscript..."))
-            response = client.chat.completions.create(
-                model=self.model_entry.get().strip() or DEFAULT_MODEL,
-                messages=[
-                    {"role": "system", "content": PARAPHRASE_SYSTEM},
-                    {"role": "user", "content": user_content},
-                ],
-                temperature=0.55,
+            self.after(0, lambda: self.set_status("Aggressive deep paraphrase (full document)..."))
+            model_name = self.model_entry.get().strip() or DEFAULT_MODEL
+            messages = [
+                {"role": "system", "content": PARAPHRASE_SYSTEM},
+                {"role": "user", "content": user_content},
+            ]
+            out = self._complete_no_cutoff(
+                client, model_name, messages, temperature=0.72, max_tokens=65536
             )
-            out = response.choices[0].message.content.strip()
+            # Second aggressive pass: force residual near-copy phrasing to be rewritten
+            if out and len(out) > 200:
+                try:
+                    self.after(0, lambda: self.set_status("Aggressive paraphrase pass 2..."))
+                    pass2 = [
+                        {
+                            "role": "system",
+                            "content": (
+                                PARAPHRASE_SYSTEM
+                                + "\n\nSECOND PASS: The text below is already paraphrased once. "
+                                "Make it MORE aggressive: rewrite remaining close-to-source sentences, "
+                                "vary openings, increase burstiness. Keep ALL data, citations, and [FIGURE n] markers. "
+                                "Return the COMPLETE document with no cutoff."
+                            ),
+                        },
+                        {"role": "user", "content": out},
+                    ]
+                    out2 = self._complete_no_cutoff(
+                        client, model_name, pass2, temperature=0.75, max_tokens=65536
+                    )
+                    if out2 and len(out2) > len(out) * 0.5:
+                        out = out2
+                except Exception:
+                    pass
             # ---- Humanizer v4.2 pipeline (fidelity gate + multi-detector loop) ----
             if _HUMANIZER_AVAILABLE and getattr(self, "_humanizer_clients", None):
                 try:
@@ -10952,7 +11143,7 @@ class ManuscriptHumanizerApp(ctk.CTk):
             revised = self._dual_complete(
                 client, model_name,
                 [
-                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_content},
                 ],
                 temperature=0.42,
@@ -11002,7 +11193,7 @@ class ManuscriptHumanizerApp(ctk.CTk):
                                 {"role": "user", "content": pass_text},
                             ],
                             temperature=0.4,
-                            max_tokens=32000,
+                            max_tokens=65536,
                         )
                         polished = (resp_p.choices[0].message.content or "").strip()
                         if polished and len(polished) > len(revised) * 0.5:

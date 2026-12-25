@@ -565,7 +565,7 @@ def _make_client(api_key, base_url, provider=""):
     return OpenAI(api_key=key, base_url=(base_url or "").strip() or "https://api.deepseek.com/v1")
 
 
-def _chat(client, model, system, user, temperature=0.42, max_tokens=32000):
+def _chat(client, model, system, user, temperature=0.42, max_tokens=65536):
     resp = client.chat.completions.create(
         model=model or "deepseek-flash",
         messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -1140,7 +1140,8 @@ def run_mode():
 
         user_content = "\n\n".join(parts)
         log.append(f"Calling {s.get('provider')} / {s.get('model')}…")
-        out = _chat(client, s.get("model"), system, user_content, temperature=0.42)
+        temp = 0.72 if mode == "Paraphrase" else 0.42
+        out = _chat(client, s.get("model"), system, user_content, temperature=temp, max_tokens=65536)
 
         if s.get("dual_mode") == "Draft + review" and s.get("sec_key"):
             try:
