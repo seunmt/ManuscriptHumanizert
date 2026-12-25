@@ -225,12 +225,12 @@ def _resolve_users_file() -> Path:
     return Path("/tmp/mh_web_users.json")
 
 USERS_FILE = _resolve_users_file()
-TRIAL_DAYS_WEB = int(os.environ.get("MH_TRIAL_DAYS", "14"))
+TRIAL_DAYS_WEB = int(os.environ.get("MH_TRIAL_DAYS", "7"))
 # Daily credits (1 Run = 1 credit). Alter via env or defaults below.
 DAILY_CREDITS_TRIAL = int(os.environ.get("MH_DAILY_CREDITS_TRIAL", "5"))
-DAILY_CREDITS_LICENSED = int(os.environ.get("MH_DAILY_CREDITS_LICENSED", "10"))  # pro / institutional
+DAILY_CREDITS_LICENSED = int(os.environ.get("MH_DAILY_CREDITS_LICENSED", "5"))  # pro / institutional
 DAILY_CREDITS_ADMIN = int(os.environ.get("MH_DAILY_CREDITS_ADMIN", "1000"))
-APP_VERSION = getattr(mh, "APP_VERSION", "4.05.0") if mh else "4.05.0"
+APP_VERSION = getattr(mh, "APP_VERSION", "4.08.0") if mh else "4.08.0"
 
 MODES = [
     ("Enhance Manuscript", "Manuscript"),
@@ -440,6 +440,9 @@ def _payment_links() -> dict:
         "paystack_inst": os.environ.get("MH_PAYSTACK_INST_LINK", "").strip(),
         "stripe_pro": os.environ.get("MH_STRIPE_PRO_LINK", "").strip(),
         "stripe_inst": os.environ.get("MH_STRIPE_INST_LINK", "").strip(),
+        "bank_name": "LOTUS BANK",
+        "account_name": "Barkingwood Integrated Ltd",
+        "account_number": "1011066887",
     }
 
 

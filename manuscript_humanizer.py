@@ -139,19 +139,19 @@ except ImportError:
 
 # ---------------------------- Configuration ----------------------------
 APP_NAME = "Manuscript Humanizer & Rebuilder"
-APP_VERSION = "4.06.0"
+APP_VERSION = "4.08.0"
 CONFIG_FILE = Path.home() / ".manuscript_humanizer_config.json"
 
 # ---------------------------------------------------------------------------
-# Offline licence (HMAC) + 14-day trial
+# Offline licence (HMAC) + 7-day trial
 # Seller generates keys with the same LICENSE_SIGNING_SECRET (keep private).
 # CLI:  python manuscript_humanizer.py --gen-license [--count N] [--days N] [--seats N] [--tier pro] [--customer "Name"] [--email a@b.com] [--note "..."]
 # ---------------------------------------------------------------------------
-TRIAL_DAYS = 14
+TRIAL_DAYS = 7
 # Daily API/credit limits (alterable via config keys or these defaults)
 # 1 credit = 1 Run (Enhance / Research or mode job that calls the LLM)
 DAILY_CREDITS_TRIAL = 5          # trial users
-DAILY_CREDITS_LICENSED = 10      # activated licence key
+DAILY_CREDITS_LICENSED = 5       # activated licence key
 DAILY_CREDITS_EXPIRED = 0        # locked
 
 LICENSE_PREFIX = "MH1"
@@ -5248,7 +5248,7 @@ HELP_GUIDE = {
         {
             "title": "Licence / trial (Windows commercial build)",
             "body": (
-                "14-day trial from first launch. After expiry, all Working Modes and Enhance / Research lock. "
+                "7-day trial from first launch. After expiry, all Working Modes and Enhance / Research lock. "
                 "Activate with an offline HMAC Pro key (MH1.…) in Licence / Trial. CLI: python manuscript_humanizer.py --gen-license [--days N] [--note email]. Change LICENSE_SIGNING_SECRET before commercial release."
             ),
         },
@@ -6956,6 +6956,12 @@ class ManuscriptHumanizerApp(ctk.CTk):
             "Email: barkingwoodintegratedltd@gmail.com\n\n"
             "Phone: 07086394285  |  07080978517\n\n"
             "WhatsApp: +2347086394285\n\n"
+            "——— BANK TRANSFER (licence / subscription payment) ———\n"
+            "Bank: LOTUS BANK\n"
+            "Account name: Barkingwood Integrated Ltd\n"
+            "Account number: 1011066887\n"
+            "After transfer, send proof + your name/email (or web username) via WhatsApp or email.\n\n"
+            "Daily credits: Trial = 5/day · Licensed = 5/day (1 Run = 1 credit). Resets UTC midnight.\n\n"
             "We can arrange product demonstrations for universities, colleges, "
             "research institutes, and individual researchers.\n\n"
             "Institutional and multi-seat licences are available.\n\n"
